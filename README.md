@@ -46,10 +46,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/l
 | 定時器 | 頻率 | 做什麼 |
 |---|---|---|
 | linekeeper-nurture | 約每 40 分鐘（隨機），約 1/4 機率跳過 | 1–3 個動作：用當地關鍵詞搜尋 Google，或瀏覽當地網站 |
-| linekeeper-check | 每小時 | YouTube 地區（`INNERTUBE_CONTEXT_GL`）＋ google.com 是否跳到 .hk/.cn |
+| linekeeper-check | 每小時 | YouTube 地區與 Premium 是否可用、google.com 是否跳到 .hk/.cn、Google Play 地區、Gemini 地區 |
 | linekeeper-daily | 每天 01:00 UTC | 推送日報 |
 
-判定結果：`正常`（等於目標國家）、`送中`（CN/HK 或跳到港區）、`地區偏移`（其他國家）、`未知`（讀不到，不通知）。
+判定結果：`正常`（YouTube 地區等於目標國家）、`送中`（任一項顯示 CN/HK，或 Google 跳到港區）、`地區偏移`（其他國家）、`未知`（讀不到，不通知）。
 
 ## 內建地區
 
