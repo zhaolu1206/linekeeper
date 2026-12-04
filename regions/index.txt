@@ -1,0 +1,7 @@
+us-los-angeles|美國 洛杉磯
+us-san-jose|美國 聖何塞
+us-seattle|美國 西雅圖
+jp-tokyo|日本 東京
+kr-seoul|韓國 首爾
+sg-singapore|新加坡
+tw-taipei|台灣 台北
