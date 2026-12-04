@@ -56,25 +56,36 @@ nurture(){
   done
 }
 
-detect(){  # 輸出：狀態 YouTube地區 Google是否跳港區
-  local yt gr hk st
-  yt=$("${C[@]}" https://www.youtube.com/premium | grep -oE '"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"' | head -1 | grep -oE '[A-Z]{2}"$' | tr -d '"')
+detect(){  # 輸出：狀態 YouTube地區 Google跳港區 Play地區 Gemini地區 Premium可用
+  local yp yt ytp gr hk play gem st
+  yp=$("${C[@]}" -L https://www.youtube.com/premium)
+  yt=$(grep -oE '"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"' <<<"$yp" | head -1 | grep -oE '[A-Z]{2}"$' | tr -d '"')
+  grep -q 'www.google.cn' <<<"$yp" && yt=CN
+  ytp=unk; grep -qi 'Premium is not available in your country' <<<"$yp" && ytp=no; grep -qi 'ad-free' <<<"$yp" && [ "$ytp" = unk ] && ytp=yes
   gr=$(curl -s -m 20 -A "$UA" -o /dev/null -w '%{redirect_url}' https://www.google.com/)
   hk=no; [[ "$gr" == *google.com.hk* || "$gr" == *google.cn* ]] && hk=yes
-  if [ "$hk" = yes ] || [ "$yt" = CN ] || [ "$yt" = HK ]; then st=SENT
+  play=$(curl -sL -m 20 -A "$UA" -H 'accept-language: en-US;q=0.9' -H 'sec-fetch-mode: navigate' -H 'sec-fetch-dest: document' \
+         https://play.google.com/ | grep -oE '<div class="yVZQTb">[^<(]+' | head -1 | sed 's/.*>//; s/ *$//')
+  gem=$("${C[@]}" -L https://gemini.google.com/ | grep -oE ',2,1,200,"[A-Z]{3}"' | head -1 | grep -oE '[A-Z]{3}')
+  if [ "$hk" = yes ] || [ "$yt" = CN ] || [ "$yt" = HK ] || [ "$gem" = CHN ] || [ "$gem" = HKG ] \
+     || [ "$play" = "Hong Kong" ] || [ "$play" = China ]; then st=SENT
   elif [ -z "$yt" ]; then st=UNKNOWN
   elif [ "$yt" = "$COUNTRY" ]; then st=OK
   else st=OTHER; fi
-  echo "$st ${yt:-?} $hk"
+  play=${play// /_}
+  echo "$st ${yt:-?} $hk ${play:-?} ${gem:-?} $ytp"
 }
+
+detail(){ echo "YouTube $2｜Premium $6｜Google 跳港區 $3｜Play ${4//_/ }｜Gemini $5"; }
 
 label(){ case "$1" in OK) echo "正常";; SENT) echo "送中";; OTHER) echo "地區偏移";; *) echo "未知";; esac; }
 
 check(){
-  local st yt hk last prev
-  read -r st yt hk < <(detect)
-  log "check: $st yt=$yt hk=$hk"
-  echo "$(date -u +%FT%TZ) $st $yt $hk" >> "$ST/history"
+  local st yt hk play gem ytp last prev d
+  read -r st yt hk play gem ytp < <(detect)
+  d=$(detail $st $yt $hk $play $gem $ytp)
+  log "check: $st yt=$yt hk=$hk play=$play gemini=$gem premium=$ytp"
+  echo "$(date -u +%FT%TZ) $st $yt $hk $play $gem $ytp" >> "$ST/history"
   [ "$st" = UNKNOWN ] && return
   last=$(cat "$ST/state" 2>/dev/null || echo NONE)
   prev=$(cat "$ST/pending" 2>/dev/null)
@@ -83,22 +94,27 @@ check(){
   if [ "$last" != NONE ] && [ "$prev" != "$st" ]; then echo "$st" > "$ST/pending"; return; fi
   echo "$st" > "$ST/state"; rm -f "$ST/pending"; date -u +%FT%TZ > "$ST/since"
   if [ "$last" = NONE ]; then
-    tg "ℹ️ $NAME 開始監測：目前$(label $st)（YouTube $yt，目標 $COUNTRY）"; return
+    tg "ℹ️ $NAME 開始監測：目前$(label $st)，目標 $COUNTRY
+$d"; return
   fi
   case "$st" in
-    SENT)  tg "🔴 $NAME 被送中了！YouTube 地區 $yt，Google 跳港區：$hk（$(now)）";;
-    OK)    tg "🟢 $NAME 已恢復正常：YouTube 地區 $yt（$(now)）";;
-    OTHER) tg "🟡 $NAME 地區變成 $yt，目標是 $COUNTRY（$(now)）";;
+    SENT)  tg "🔴 $NAME 被送中了！（$(now)）
+$d";;
+    OK)    tg "🟢 $NAME 已恢復正常（$(now)）
+$d";;
+    OTHER) tg "🟡 $NAME 地區變成 $yt，目標是 $COUNTRY（$(now)）
+$d";;
   esac
 }
 
 daily(){
-  local f s v c st yt hk since
+  local f s v c st yt hk play gem ytp since
   f="$ST/count.$(date -u -d yesterday +%F)"
   s=$(grep -c search "$f" 2>/dev/null); v=$(grep -c visit "$f" 2>/dev/null); c=$(grep -c captcha "$f" 2>/dev/null)
-  read -r st yt hk < <(detect)
+  read -r st yt hk play gem ytp < <(detect)
   since=$(cat "$ST/since" 2>/dev/null)
-  tg "📋 $NAME 日報：$(label $st)，YouTube $yt，Google 跳港區 $hk
+  tg "📋 $NAME 日報：$(label $st)
+$(detail $st $yt $hk $play $gem $ytp)
 昨日：搜尋 ${s:-0} 次、瀏覽 ${v:-0} 次、驗證碼 ${c:-0} 次${since:+
 此狀態始於 $since}$([ -f "$ST/paused" ] && echo '
 ⏸ 養線已暫停')"
@@ -111,11 +127,12 @@ case "$1" in
   check)   check;;
   daily)   daily;;
   detect)  detect;;
-  test)    read -r st yt hk < <(detect)
-           echo "狀態：$(label $st)  YouTube 地區：$yt  Google 跳港區：$hk"
+  test)    read -r st yt hk play gem ytp < <(detect)
+           echo "狀態：$(label $st)"; echo "$(detail $st $yt $hk $play $gem $ytp)"
            if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then echo "Telegram 未設定"
            else r=$(curl -s -m 15 "https://api.telegram.org/bot$TG_TOKEN/sendMessage" --data-urlencode "chat_id=$TG_CHAT" \
-                     --data-urlencode "text=✅ $NAME linekeeper 測試：$(label $st)（YouTube $yt）")
+                     --data-urlencode "text=✅ $NAME linekeeper 測試：$(label $st)
+$(detail $st $yt $hk $play $gem $ytp)")
                 [[ "$r" == *'"ok":true'* ]] && echo "已發送 Telegram 測試訊息" || echo "Telegram 發送失敗：${r:0:200}"; fi;;
   *) echo "用法：$0 nurture|check|daily|detect|test";;
 esac
