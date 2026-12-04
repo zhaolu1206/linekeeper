@@ -122,7 +122,60 @@ $(detail $st $yt $hk $play $gem $ytp)
   [ -f "$ST/history" ] && tail -n 3000 "$ST/history" > "$ST/h.tmp" && mv "$ST/h.tmp" "$ST/history"
 }
 
+
+reply(){ tg "$1"; }
+status_msg(){
+  local h st yt hk play gem ytp t since f a b c
+  h=$(tail -n1 "$ST/history" 2>/dev/null)
+  if [ -z "$h" ]; then echo "$NAME：尚未檢測"; return; fi
+  read -r t st yt hk play gem ytp <<<"$h"
+  since=$(cat "$ST/since" 2>/dev/null); f="$ST/count.$(date -u +%F)"
+  a=$(grep -c search "$f" 2>/dev/null); b=$(grep -c visit "$f" 2>/dev/null); c=$(grep -c captcha "$f" 2>/dev/null)
+  echo "📍 $NAME：$(label $st)（目標 $COUNTRY）
+$(detail $st $yt $hk $play $gem $ytp)
+上次檢測 $t${since:+，此狀態始於 $since}
+今天(UTC) 搜尋 ${a:-0}、瀏覽 ${b:-0}、驗證碼 ${c:-0}
+養線：$([ -f "$ST/paused" ] && echo 已暫停 || echo 自動運行中)"
+}
+# 只接受 TG_CHAT 發來的白名單指令；不執行任何 shell 內容
+bot(){
+  [ "$TG_CMD" = on ] && [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || return 0
+  command -v jq >/dev/null || { log "bot: 缺少 jq"; return; }
+  local r last max cmd arg me now_s
+  # 不帶 offset：同一個 bot 可以給多台機器共用，每台自己記錄處理到哪裡
+  r=$(curl -s -m 20 "https://api.telegram.org/bot$TG_TOKEN/getUpdates?allowed_updates=%5B%22message%22%5D")
+  [[ "$r" == *'"ok":true'* ]] || { log "bot: getUpdates 失敗 ${r:0:120}"; return; }
+  max=$(jq '[.result[].update_id] | max // 0' <<<"$r")
+  if [ ! -f "$ST/tg_last" ]; then echo "$max" > "$ST/tg_last"; return; fi   # 首次啟用，不執行舊訊息
+  last=$(cat "$ST/tg_last"); now_s=$(date +%s)
+  [ "$max" -gt "$last" ] && echo "$max" > "$ST/tg_last"
+  jq -r --argjson last "$last" --arg chat "$TG_CHAT" --argjson now "$now_s" \
+    '.result[] | select(.update_id > $last) | select((.message.chat.id|tostring) == $chat)
+     | select(($now - (.message.date // 0)) < 600) | (.message.text // "") | gsub("\n";" ")' <<<"$r" |
+  while read -r cmd arg; do
+    cmd=${cmd%%@*}; arg=${arg%% *}
+    me=no; { [ "$arg" = "$NAME" ] || [ "$arg" = all ]; } && me=yes
+    log "bot: 收到 $cmd $arg"
+    case "$cmd" in
+      /help|/start) reply "🖥 $NAME 在線。指令（名稱可用 all 代表全部機器）：
+/list 列出所有機器
+/status [名稱] 查看狀態（不填就全部回覆）
+/check 名稱 立即檢測
+/nurture 名稱 立即養線一次
+/pause 名稱 暫停自動養線
+/resume 名稱 恢復自動養線";;
+      /list)   reply "🖥 $NAME（$COUNTRY $CITY）$([ -f "$ST/paused" ] && echo ⏸)";;
+      /status) { [ -z "$arg" ] || [ "$me" = yes ]; } && reply "$(status_msg)";;
+      /check)  [ "$me" = yes ] && { check; reply "$(status_msg)"; };;
+      /nurture) [ "$me" = yes ] && { systemd-run --no-block --quiet "$0" nurture force >/dev/null 2>&1; reply "🌱 $NAME 開始養線一次"; };;
+      /pause)  [ "$me" = yes ] && { touch "$ST/paused"; reply "⏸ $NAME 已暫停自動養線（檢測與通知照常）"; };;
+      /resume) [ "$me" = yes ] && { rm -f "$ST/paused"; reply "▶️ $NAME 已恢復自動養線"; };;
+    esac
+  done
+}
+
 case "$1" in
+  bot)     bot;;
   nurture) nurture "$2";;
   check)   check;;
   daily)   daily;;
@@ -134,5 +187,5 @@ case "$1" in
                      --data-urlencode "text=✅ $NAME linekeeper 測試：$(label $st)
 $(detail $st $yt $hk $play $gem $ytp)")
                 [[ "$r" == *'"ok":true'* ]] && echo "已發送 Telegram 測試訊息" || echo "Telegram 發送失敗：${r:0:200}"; fi;;
-  *) echo "用法：$0 nurture|check|daily|detect|test";;
+  *) echo "用法：$0 nurture|check|daily|detect|test|bot";;
 esac
