@@ -2,7 +2,7 @@
 # linekeeper 管理腳本
 # 一鍵安裝/管理：bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/lk.sh)
 # 安裝後直接輸入 lk 打開選單
-VERSION="0.2.1"
+VERSION="0.3.0"
 # 中文顯示需要 UTF-8 locale（很多 VPS 預設是 C/POSIX，會亂碼）
 if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then export LC_ALL=C.UTF-8 LANG=C.UTF-8
 elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
@@ -251,7 +251,7 @@ menu(){
       1) do_install; pause;;
       2) do_status; pause;;
       3) do_config;;
-      4) $OPT/linekeeper.sh check; echo "結果：$($OPT/linekeeper.sh detect)"; pause;;
+      4) $OPT/linekeeper.sh check; tail -n 1 $LOG; pause;;
       5) echo "養線中（1–3 個動作，可能要一兩分鐘）..."; $OPT/linekeeper.sh nurture force; tail -n 4 $LOG; pause;;
       6) $OPT/linekeeper.sh test; pause;;
       7) $OPT/linekeeper.sh daily; ok 已發送; pause;;
