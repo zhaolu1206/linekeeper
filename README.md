@@ -3,7 +3,7 @@
 一個輕量的 VPS IP「養線」與送中監測工具：低頻率模擬機房所在地的正常瀏覽，每小時檢測 Google / YouTube 把這台機器的 IP 判定在哪裡。被送中、恢復正常時，通過你自己的 Telegram bot 推送通知，每天還會發一份日報。
 
 - 純 bash + curl + systemd，不依賴 Python，沒有常駐進程
-- Telegram **只推送**，不監聽任何指令，也沒有遠程執行功能
+- Telegram 推送通知；可選擇開啟 bot 指令（/status、/check、/pause、/resume、/nurture、/list），只接受你自己的 Chat ID，只能執行固定指令，沒有遠程執行 shell 的功能
 - 沒有中心服務器，也不回傳數據；每個人的 bot token 只保存在自己伺服器的 `/etc/linekeeper/config`（權限 600）
 - 碰到 Google 驗證碼自動退避 6 小時；狀態要連續兩次相同才通知，避免誤報
 - 選單式管理，一鍵卸載不留任何檔案
@@ -40,6 +40,20 @@ bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/l
 | 11 | 完全卸載 |
 
 也可以直接執行：`lk status`、`lk update`、`lk uninstall`。
+
+## Telegram 指令（可選）
+
+在 `lk → 3 → 7` 開啟。每 30 秒去 Telegram 拉一次新訊息，不開任何端口。同一個 bot 可以給多台機器共用：
+
+| 指令 | 作用 |
+|---|---|
+| `/list` | 每台機器各回覆一次 |
+| `/status` 或 `/status 名稱` | 查看全部或某台的狀態 |
+| `/check 名稱` | 立即檢測 |
+| `/nurture 名稱` | 立即養線一次 |
+| `/pause 名稱`、`/resume 名稱` | 暫停或恢復自動養線（檢測與通知照常） |
+
+「名稱」填安裝時設定的機器名稱，填 `all` 就是全部機器。超過 10 分鐘的舊訊息會被忽略。
 
 ## 運作方式
 
