@@ -2,7 +2,7 @@
 # linekeeper 管理腳本
 # 一鍵安裝/管理：bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/lk.sh)
 # 安裝後直接輸入 lk 打開選單
-VERSION="0.5.1"
+VERSION="0.5.2"
 # 中文顯示需要 UTF-8 locale（很多 VPS 預設是 C/POSIX，會亂碼）
 if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then export LC_ALL=C.UTF-8 LANG=C.UTF-8
 elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
@@ -27,11 +27,12 @@ deps(){
   local miss=()
   for c in curl shuf systemctl jq; do command -v $c >/dev/null || miss+=($c); done
   [ ${#miss[@]} -eq 0 ] && return
-  if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq curl coreutils jq
+  if command -v apt-get >/dev/null; then apt-get update -qq || warn "apt-get update 有錯誤（多半是某個第三方源），仍嘗試安裝"; apt-get install -y -qq curl coreutils jq
   elif command -v dnf >/dev/null; then dnf install -y -q curl coreutils jq
   elif command -v yum >/dev/null; then yum install -y -q epel-release >/dev/null 2>&1; yum install -y -q curl coreutils jq
   else err "缺少：${miss[*]}，請手動安裝"; exit 1; fi
   command -v systemctl >/dev/null || { err "需要 systemd"; exit 1; }
+  command -v jq >/dev/null || warn "jq 安裝失敗：Telegram 指令無法使用，請手動 apt-get install -y jq"
 }
 
 fetch(){ curl -fsSL -m 30 "$RAW/$1" -o "$2" || { err "下載失敗：$1"; return 1; }; }
