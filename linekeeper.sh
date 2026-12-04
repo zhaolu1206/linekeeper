@@ -2,6 +2,9 @@
 # linekeeper 核心：nurture（養線）| check（檢測）| daily（日報）| test（測試）
 # 設定：/etc/linekeeper/config；地區資料：/etc/linekeeper/{keywords,sites}.txt
 CONF=/etc/linekeeper/config
+# 中文顯示需要 UTF-8 locale（很多 VPS 預設是 C/POSIX，會亂碼）
+if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then export LC_ALL=C.UTF-8 LANG=C.UTF-8
+elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
 [ -f "$CONF" ] || { echo "未安裝：找不到 $CONF"; exit 1; }
 . "$CONF"
 HL=${HL:-en}; GL=${GL:-us}; ACCEPT_LANG=${ACCEPT_LANG:-en-US,en;q=0.9}
