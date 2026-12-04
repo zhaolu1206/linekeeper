@@ -2,7 +2,7 @@
 # linekeeper 管理腳本
 # 一鍵安裝/管理：bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/lk.sh)
 # 安裝後直接輸入 lk 打開選單
-VERSION="0.4.0"
+VERSION="0.5.0"
 # 中文顯示需要 UTF-8 locale（很多 VPS 預設是 C/POSIX，會亂碼）
 if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then export LC_ALL=C.UTF-8 LANG=C.UTF-8
 elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
@@ -161,6 +161,7 @@ apply_bot(){
   if [ "$TG_CMD" = on ]; then
     systemctl enable --now $BOTTIMER >/dev/null 2>&1
     curl -s -m 15 "https://api.telegram.org/bot$TG_TOKEN/setMyCommands" -H 'Content-Type: application/json' -d '{"commands":[
+{"command":"menu","description":"顯示中文按鈕菜單"},
 {"command":"status","description":"查看狀態（可加機器名稱）"},
 {"command":"list","description":"列出所有機器"},
 {"command":"check","description":"立即檢測：/check 名稱 或 all"},
@@ -259,7 +260,7 @@ do_update(){
   [ -z "$new" ] && { err "讀不到遠端版本"; return; }
   echo "目前 v$cur，遠端 v$new"
   read -rp "更新程式？設定、關鍵詞、網站都會保留 [Y/n]: " a; [[ "$a" =~ ^[Nn]$ ]] && return
-  load; get_core && deps && write_units && ok "已更新到 v$new，請重新輸入 lk"
+  load; get_core && deps && write_units && { [ "$TG_CMD" = on ] && apply_bot; ok "已更新到 v$new，請重新輸入 lk"; }
   [ "$TG_CMD" != on ] && warn "新功能：Telegram 指令，在 lk → 3 → 7 啟用"; exit 0
 }
 
