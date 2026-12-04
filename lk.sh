@@ -2,7 +2,7 @@
 # linekeeper 管理腳本
 # 一鍵安裝/管理：bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/lk.sh)
 # 安裝後直接輸入 lk 打開選單
-VERSION="0.3.0"
+VERSION="0.4.0"
 # 中文顯示需要 UTF-8 locale（很多 VPS 預設是 C/POSIX，會亂碼）
 if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then export LC_ALL=C.UTF-8 LANG=C.UTF-8
 elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
@@ -12,6 +12,7 @@ RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
 ETC=/etc/linekeeper; OPT=/opt/linekeeper; ST=/var/lib/linekeeper; LOG=/var/log/linekeeper.log
 CONF=$ETC/config; BIN=/usr/local/bin/lk
 TIMERS="linekeeper-nurture.timer linekeeper-check.timer linekeeper-daily.timer"
+BOTTIMER="linekeeper-bot.timer"
 
 G='\033[32m'; Y='\033[33m'; R='\033[31m'; B='\033[36m'; N='\033[0m'
 ok(){ echo -e "${G}[OK]${N} $*"; }
@@ -24,11 +25,11 @@ installed(){ [ -f "$CONF" ] && [ -x "$OPT/linekeeper.sh" ]; }
 
 deps(){
   local miss=()
-  for c in curl shuf systemctl; do command -v $c >/dev/null || miss+=($c); done
+  for c in curl shuf systemctl jq; do command -v $c >/dev/null || miss+=($c); done
   [ ${#miss[@]} -eq 0 ] && return
-  if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq curl coreutils
-  elif command -v dnf >/dev/null; then dnf install -y -q curl coreutils
-  elif command -v yum >/dev/null; then yum install -y -q curl coreutils
+  if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq curl coreutils jq
+  elif command -v dnf >/dev/null; then dnf install -y -q curl coreutils jq
+  elif command -v yum >/dev/null; then yum install -y -q epel-release >/dev/null 2>&1; yum install -y -q curl coreutils jq
   else err "缺少：${miss[*]}，請手動安裝"; exit 1; fi
   command -v systemctl >/dev/null || { err "需要 systemd"; exit 1; }
 }
@@ -51,6 +52,7 @@ ACCEPT_LANG="$ACCEPT_LANG"
 TG_TOKEN="$TG_TOKEN"
 TG_CHAT="$TG_CHAT"
 NOTIFY_TZ="${NOTIFY_TZ:-Asia/Taipei}"
+TG_CMD="${TG_CMD:-off}"
 EOF
   chmod 600 "$CONF"; umask 022
 }
@@ -122,6 +124,24 @@ EOF
   mk nurture nurture '*:0/40' 30min          # 約每 40 分鐘一次（隨機），每次 1–3 個動作
   mk check   check   'hourly' 10min          # 每小時檢測
   mk daily   daily   '*-*-* 01:00:00 UTC' 5min   # 每天台北 09:00 日報
+  cat > /etc/systemd/system/linekeeper-bot.service <<EOF
+[Unit]
+Description=linekeeper telegram commands
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=$OPT/linekeeper.sh bot
+EOF
+  cat > /etc/systemd/system/linekeeper-bot.timer <<EOF
+[Unit]
+Description=linekeeper telegram commands timer
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target
+EOF
   cat > /etc/logrotate.d/linekeeper <<EOF
 $LOG {
   weekly
@@ -133,6 +153,30 @@ $LOG {
 EOF
   systemctl daemon-reload
   systemctl enable --now $TIMERS >/dev/null 2>&1
+  apply_bot
+}
+
+apply_bot(){
+  load
+  if [ "$TG_CMD" = on ]; then
+    systemctl enable --now $BOTTIMER >/dev/null 2>&1
+    curl -s -m 15 "https://api.telegram.org/bot$TG_TOKEN/setMyCommands" -H 'Content-Type: application/json' -d '{"commands":[
+{"command":"status","description":"查看狀態（可加機器名稱）"},
+{"command":"list","description":"列出所有機器"},
+{"command":"check","description":"立即檢測：/check 名稱 或 all"},
+{"command":"nurture","description":"立即養線：/nurture 名稱 或 all"},
+{"command":"pause","description":"暫停自動養線：/pause 名稱 或 all"},
+{"command":"resume","description":"恢復自動養線：/resume 名稱 或 all"},
+{"command":"help","description":"指令說明"}]}' >/dev/null
+  else
+    systemctl disable --now $BOTTIMER >/dev/null 2>&1
+  fi
+}
+
+ask_cmd(){
+  echo; echo "Telegram 指令：在 bot 裡用 /status、/pause 等指令管理這台機器"
+  echo "（只接受你的 Chat ID，只能執行固定指令，不能執行任意命令；同一個 bot 可以給多台機器共用）"
+  read -rp "啟用？[Y/n]: " a; [[ "$a" =~ ^[Nn]$ ]] && TG_CMD=off || TG_CMD=on
 }
 
 get_core(){
@@ -152,6 +196,7 @@ do_install(){
   read -rp "機器名稱（通知裡顯示）[$def]: " NAME; NAME=${NAME:-$def}
   if [ -z "$COUNTRY" ] || { read -rp "重新選擇地區？[y/N]: " a; [[ "$a" =~ ^[Yy]$ ]]; }; then choose_region || return; fi
   [ -z "$TG_TOKEN" ] && set_tg
+  [ -z "$TG_CMD" ] && ask_cmd
   save_conf
   write_units
   ok "安裝完成，以後輸入 lk 打開管理選單"
@@ -173,7 +218,7 @@ do_status(){
   local f=$ST/count.$(date -u +%F)
   local a b c; a=$(grep -c search $f 2>/dev/null); b=$(grep -c visit $f 2>/dev/null); c=$(grep -c captcha $f 2>/dev/null)
   echo "今天(UTC)：搜尋 ${a:-0}、瀏覽 ${b:-0}、驗證碼 ${c:-0}"
-  echo; systemctl list-timers $TIMERS --no-pager 2>/dev/null | head -5
+  echo "Telegram 指令：${TG_CMD:-off}"; echo; systemctl list-timers $TIMERS $BOTTIMER --no-pager 2>/dev/null | head -6
   echo; echo "最近日誌："; tail -n 6 $LOG 2>/dev/null
 }
 
@@ -187,6 +232,7 @@ do_config(){
     echo "  4) 通知時區        [${NOTIFY_TZ:-Asia/Taipei}]"
     echo "  5) 編輯搜尋關鍵詞  ($(wc -l < $ETC/keywords.txt 2>/dev/null || echo 0) 條)"
     echo "  6) 編輯瀏覽網站    ($(wc -l < $ETC/sites.txt 2>/dev/null || echo 0) 個)"
+    echo "  7) Telegram 指令   [${TG_CMD:-off}]"
     echo "  0) 返回"
     read -rp "請選擇: " c
     case $c in
@@ -196,6 +242,7 @@ do_config(){
       4) read -rp "時區（如 Asia/Taipei）: " v; [ -n "$v" ] && NOTIFY_TZ="$v" && save_conf && ok 已保存;;
       5) ${EDITOR:-$(command -v nano || echo vi)} $ETC/keywords.txt;;
       6) ${EDITOR:-$(command -v nano || echo vi)} $ETC/sites.txt;;
+      7) ask_cmd; save_conf; apply_bot; ok "Telegram 指令：$TG_CMD";;
       0) return;;
     esac
   done
@@ -212,12 +259,13 @@ do_update(){
   [ -z "$new" ] && { err "讀不到遠端版本"; return; }
   echo "目前 v$cur，遠端 v$new"
   read -rp "更新程式？設定、關鍵詞、網站都會保留 [Y/n]: " a; [[ "$a" =~ ^[Nn]$ ]] && return
-  get_core && write_units && ok "已更新到 v$new，請重新輸入 lk"; exit 0
+  load; get_core && deps && write_units && ok "已更新到 v$new，請重新輸入 lk"
+  [ "$TG_CMD" != on ] && warn "新功能：Telegram 指令，在 lk → 3 → 7 啟用"; exit 0
 }
 
 do_uninstall(){
   read -rp "確定完全卸載 linekeeper？設定和記錄都會刪除 [y/N]: " a; [[ "$a" =~ ^[Yy]$ ]] || return
-  systemctl disable --now $TIMERS >/dev/null 2>&1
+  systemctl disable --now $TIMERS $BOTTIMER >/dev/null 2>&1
   rm -f /etc/systemd/system/linekeeper-* /etc/logrotate.d/linekeeper
   systemctl daemon-reload
   rm -rf $OPT $ETC $ST $LOG ${LOG}.*
