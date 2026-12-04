@@ -2,7 +2,7 @@
 # linekeeper 管理腳本
 # 一鍵安裝/管理：bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/lk.sh)
 # 安裝後直接輸入 lk 打開選單
-VERSION="0.5.0"
+VERSION="0.5.1"
 # 中文顯示需要 UTF-8 locale（很多 VPS 預設是 C/POSIX，會亂碼）
 if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then export LC_ALL=C.UTF-8 LANG=C.UTF-8
 elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
