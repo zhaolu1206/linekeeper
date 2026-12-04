@@ -19,7 +19,7 @@ UAS=(
 )
 # 每台機器固定一個 UA，看起來像同一個人
 UA=${UAS[$(( $(cksum <<<"$(cat /etc/machine-id 2>/dev/null)$NAME" | cut -d' ' -f1) % ${#UAS[@]} ))]}
-C=(curl -s -m 25 -A "$UA" -H "Accept-Language: $ACCEPT_LANG" -b "$JAR" -c "$JAR")
+C=(curl -s --compressed -m 25 -A "$UA" -H "Accept-Language: $ACCEPT_LANG" -b "$JAR" -c "$JAR")
 
 log(){ echo "$(date -u '+%F %T') $*" >> "$LOG"; }
 tg(){
@@ -64,7 +64,7 @@ detect(){  # 輸出：狀態 YouTube地區 Google跳港區 Play地區 Gemini地�
   ytp=unk; grep -qi 'Premium is not available in your country' <<<"$yp" && ytp=no; grep -qi 'ad-free' <<<"$yp" && [ "$ytp" = unk ] && ytp=yes
   gr=$(curl -s -m 20 -A "$UA" -o /dev/null -w '%{redirect_url}' https://www.google.com/)
   hk=no; [[ "$gr" == *google.com.hk* || "$gr" == *google.cn* ]] && hk=yes
-  play=$(curl -sL -m 20 -A "$UA" -H 'accept-language: en-US;q=0.9' -H 'sec-fetch-mode: navigate' -H 'sec-fetch-dest: document' \
+  play=$(curl -sL --compressed -m 20 -A "$UA" -H 'accept-language: en-US;q=0.9' -H 'sec-fetch-mode: navigate' -H 'sec-fetch-dest: document' \
          https://play.google.com/ | grep -oE '<div class="yVZQTb">[^<(]+' | head -1 | sed 's/.*>//; s/ *$//')
   gem=$("${C[@]}" -L https://gemini.google.com/ | grep -oE ',2,1,200,"[A-Z]{3}"' | head -1 | grep -oE '[A-Z]{3}')
   if [ "$hk" = yes ] || [ "$yt" = CN ] || [ "$yt" = HK ] || [ "$gem" = CHN ] || [ "$gem" = HKG ] \
