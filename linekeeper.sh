@@ -124,6 +124,34 @@ $(detail $st $yt $hk $play $gem $ytp)
 
 
 reply(){ tg "$1"; }
+# 中文按鈕菜單（Telegram 回覆鍵盤，常駐在輸入框下方）
+KB='{"keyboard":[[{"text":"📊 狀態"},{"text":"🖥 機器列表"}],[{"text":"🔍 立即檢測"},{"text":"🌱 養線一次"}],[{"text":"⏸ 暫停養線"},{"text":"▶️ 恢復養線"}],[{"text":"❓ 說明"}]],"resize_keyboard":true,"is_persistent":true}'
+reply_kb(){
+  [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || return 0
+  curl -s -m 15 "https://api.telegram.org/bot$TG_TOKEN/sendMessage" --data-urlencode "chat_id=$TG_CHAT" \
+    --data-urlencode "text=$1" --data-urlencode "reply_markup=$KB" >/dev/null
+}
+HELP_TXT="點下方按鈕即可（按鈕對所有機器生效）：
+📊 狀態　🖥 機器列表　🔍 立即檢測
+🌱 養線一次　⏸ 暫停養線　▶️ 恢復養線
+
+只管某一台：打字「暫停 機器名稱」，例如：暫停 $NAME
+可用的字：狀態、檢測、養線、暫停、恢復、列表、菜單
+按鈕不見了：發「菜單」或 /menu"
+# 把中文（繁/簡）或 / 指令統一成內部指令名
+norm_cmd(){
+  case "$1" in
+    /*) local c=${1%%@*}; echo "${c#/}";;
+    *狀態*|*状态*) echo status;;
+    *列表*|*機器*|*机器*) echo list;;
+    *檢測*|*检测*) echo check;;
+    *暫停*|*暂停*) echo pause;;
+    *恢復*|*恢复*) echo resume;;
+    *養線*|*养线*) echo nurture;;
+    *說明*|*说明*|*幫助*|*帮助*) echo help;;
+    *菜單*|*菜单*|*選單*|*选单*) echo menu;;
+  esac
+}
 status_msg(){
   local h st yt hk play gem ytp t since f a b c
   h=$(tail -n1 "$ST/history" 2>/dev/null)
@@ -152,24 +180,25 @@ bot(){
   jq -r --argjson last "$last" --arg chat "$TG_CHAT" --argjson now "$now_s" \
     '.result[] | select(.update_id > $last) | select((.message.chat.id|tostring) == $chat)
      | select(($now - (.message.date // 0)) < 600) | (.message.text // "") | gsub("\n";" ")' <<<"$r" |
-  while read -r cmd arg; do
-    cmd=${cmd%%@*}; arg=${arg%% *}
+  while read -r line; do
+    set -f; set -- $line; set +f
+    # 按鈕文字前面有表情符號：第一個字認不出就看第二個
+    cmd=$(norm_cmd "$1"); [ -z "$cmd" ] && [ $# -gt 1 ] && { shift; cmd=$(norm_cmd "$1"); }
+    arg=$2
+    [ -z "$cmd" ] && continue
+    # 中文按鈕不帶名稱 = 全部機器；/ 指令維持原本規則
+    [ -z "$arg" ] && [[ "$1" != /* ]] && arg=all
     me=no; { [ "$arg" = "$NAME" ] || [ "$arg" = all ]; } && me=yes
     log "bot: 收到 $cmd $arg"
     case "$cmd" in
-      /help|/start) reply "🖥 $NAME 在線。指令（名稱可用 all 代表全部機器）：
-/list 列出所有機器
-/status [名稱] 查看狀態（不填就全部回覆）
-/check 名稱 立即檢測
-/nurture 名稱 立即養線一次
-/pause 名稱 暫停自動養線
-/resume 名稱 恢復自動養線";;
-      /list)   reply "🖥 $NAME（$COUNTRY $CITY）$([ -f "$ST/paused" ] && echo ⏸)";;
-      /status) { [ -z "$arg" ] || [ "$me" = yes ]; } && reply "$(status_msg)";;
-      /check)  [ "$me" = yes ] && { check; reply "$(status_msg)"; };;
-      /nurture) [ "$me" = yes ] && { systemd-run --no-block --quiet "$0" nurture force >/dev/null 2>&1; reply "🌱 $NAME 開始養線一次"; };;
-      /pause)  [ "$me" = yes ] && { touch "$ST/paused"; reply "⏸ $NAME 已暫停自動養線（檢測與通知照常）"; };;
-      /resume) [ "$me" = yes ] && { rm -f "$ST/paused"; reply "▶️ $NAME 已恢復自動養線"; };;
+      start|menu|help) reply_kb "🖥 $NAME 在線。
+$HELP_TXT";;
+      list)    reply "🖥 $NAME（$COUNTRY $CITY）$([ -f "$ST/paused" ] && echo ⏸ 已暫停 || echo ▶️ 養線中)";;
+      status)  { [ -z "$arg" ] || [ "$me" = yes ]; } && reply "$(status_msg)";;
+      check)   [ "$me" = yes ] && { reply "🔍 $NAME 檢測中…"; check; reply "$(status_msg)"; };;
+      nurture) [ "$me" = yes ] && { systemd-run --no-block --quiet "$0" nurture force >/dev/null 2>&1; reply "🌱 $NAME 開始養線一次"; };;
+      pause)   [ "$me" = yes ] && { touch "$ST/paused"; reply "⏸ $NAME 已暫停自動養線（檢測與送中通知照常）"; };;
+      resume)  [ "$me" = yes ] && { rm -f "$ST/paused"; reply "▶️ $NAME 已恢復自動養線"; };;
     esac
   done
 }
