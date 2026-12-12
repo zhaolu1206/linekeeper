@@ -1,8 +1,8 @@
 #!/bin/bash
 # linekeeper 管理腳本
-# 一鍵安裝/管理：bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/lk.sh)
+# 安裝：建議 git clone 後 checkout 一個審查過的 commit，再以 root 執行本地 lk.sh（見 README）
 # 安裝後直接輸入 lk 打開選單
-VERSION="0.5.2"
+VERSION="0.6.0"
 # 中文顯示需要 UTF-8 locale（很多 VPS 預設是 C/POSIX，會亂碼）
 if locale -a 2>/dev/null | grep -qiE '^c\.utf-?8$'; then export LC_ALL=C.UTF-8 LANG=C.UTF-8
 elif locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
@@ -54,6 +54,10 @@ TG_TOKEN="$TG_TOKEN"
 TG_CHAT="$TG_CHAT"
 NOTIFY_TZ="${NOTIFY_TZ:-Asia/Taipei}"
 TG_CMD="${TG_CMD:-off}"
+TZ_NAME="$TZ_NAME"
+NIGHT_PAUSE="${NIGHT_PAUSE:-on}"
+WARP_PROXY="$WARP_PROXY"
+EXPECT_IP="$EXPECT_IP"
 EOF
   chmod 600 "$CONF"; umask 022
 }
@@ -75,6 +79,7 @@ choose_region(){
     read -rp "Google 語言 hl [en]: " HL; HL=${HL:-en}
     GL=$(echo "$COUNTRY" | tr A-Z a-z)
     read -rp "Accept-Language [en-US,en;q=0.9]: " ACCEPT_LANG; ACCEPT_LANG=${ACCEPT_LANG:-en-US,en;q=0.9}
+    read -rp "機房時區（如 America/Los_Angeles，用於養線作息）: " TZ_NAME
     [ -s $ETC/keywords.txt ] || echo "weather today" > $ETC/keywords.txt
     [ -s $ETC/sites.txt ] || echo "https://www.wikipedia.org/" > $ETC/sites.txt
     return 0
@@ -169,6 +174,8 @@ apply_bot(){
 {"command":"nurture","description":"立即養線：/nurture 名稱 或 all"},
 {"command":"pause","description":"暫停自動養線：/pause 名稱 或 all"},
 {"command":"resume","description":"恢復自動養線：/resume 名稱 或 all"},
+{"command":"geo","description":"定位庫對比：/geo 名稱 或 all"},
+{"command":"report","description":"Google 更正表單內容：/report 名稱"},
 {"command":"help","description":"指令說明"}]}' >/dev/null
   else
     systemctl disable --now $BOTTIMER >/dev/null 2>&1
@@ -211,7 +218,9 @@ do_status(){
   echo "機器：$NAME   目標：$COUNTRY $CITY（$REGION）"
   echo "Telegram：token $(mask "$TG_TOKEN")  chat $TG_CHAT"
   local st=$(cat $ST/state 2>/dev/null || echo 尚未檢測) since=$(cat $ST/since 2>/dev/null)
-  echo "上次判定：$st${since:+（始於 $since）}"
+  echo "上次判定（直連 IP $(cat $ST/ip 2>/dev/null)）：$st${since:+（始於 $since）}"
+  $OPT/linekeeper.sh stats 2>/dev/null
+  [ -n "$WARP_PROXY" ] && echo "用戶路徑（WARP）：$(cat $ST/warp_state 2>/dev/null || echo 尚未檢測)，代理 $WARP_PROXY"
   [ -f $ST/paused ] && warn "養線已暫停（檢測與通知照常）"
   if [ -f $ST/backoff ]; then
     local left=$(( 21600 - ($(date +%s) - $(cat $ST/backoff)) ))
@@ -235,6 +244,8 @@ do_config(){
     echo "  5) 編輯搜尋關鍵詞  ($(wc -l < $ETC/keywords.txt 2>/dev/null || echo 0) 條)"
     echo "  6) 編輯瀏覽網站    ($(wc -l < $ETC/sites.txt 2>/dev/null || echo 0) 個)"
     echo "  7) Telegram 指令   [${TG_CMD:-off}]"
+    echo "  8) WARP 代理（檢測用戶經 warp 的 Google 判定）[${WARP_PROXY:-未設定}]"
+    echo "  9) 深夜暫停養線    [${NIGHT_PAUSE:-on}]（機房當地 01–07 點）"
     echo "  0) 返回"
     read -rp "請選擇: " c
     case $c in
@@ -245,6 +256,10 @@ do_config(){
       5) ${EDITOR:-$(command -v nano || echo vi)} $ETC/keywords.txt;;
       6) ${EDITOR:-$(command -v nano || echo vi)} $ETC/sites.txt;;
       7) ask_cmd; save_conf; apply_bot; ok "Telegram 指令：$TG_CMD";;
+      8) echo "填本機 WARP 的本地代理，例如 socks5h://127.0.0.1:40000（warp-svc 代理模式）或 socks5h://127.0.0.1:40001（wireproxy）；留空 = 關閉"
+         read -rp "WARP_PROXY: " v; WARP_PROXY="$v"; save_conf
+         [ -n "$v" ] && { curl -s -m 12 -x "$v" https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(ip|loc|warp)=' || warn "代理不通，請確認地址"; }; ok 已保存;;
+      9) [ "${NIGHT_PAUSE:-on}" = on ] && NIGHT_PAUSE=off || NIGHT_PAUSE=on; save_conf; ok "深夜暫停：$NIGHT_PAUSE";;
       0) return;;
     esac
   done
@@ -262,7 +277,8 @@ do_update(){
   echo "目前 v$cur，遠端 v$new"
   read -rp "更新程式？設定、關鍵詞、網站都會保留 [Y/n]: " a; [[ "$a" =~ ^[Nn]$ ]] && return
   load; get_core && deps && write_units && { [ "$TG_CMD" = on ] && apply_bot; ok "已更新到 v$new，請重新輸入 lk"; }
-  [ "$TG_CMD" != on ] && warn "新功能：Telegram 指令，在 lk → 3 → 7 啟用"; exit 0
+  [ "$TG_CMD" != on ] && warn "新功能：Telegram 指令，在 lk → 3 → 7 啟用"
+  [ -z "$WARP_PROXY" ] && warn "v0.6 新功能：同時檢測用戶經 WARP 的 Google 判定，在 lk → 3 → 8 填本機 WARP 代理"; exit 0
 }
 
 do_uninstall(){
@@ -293,6 +309,8 @@ menu(){
     echo "  9) 暫停 / 恢復養線"
     echo " 10) 更新程式"
     echo " 11) 卸載"
+    echo " 12) 定位對比 + Google 更正表單內容"
+    echo " 13) 養線信號一致性檢查"
     echo "  0) 退出"
     echo "-------------------------------------"
     read -rp "請選擇: " c
@@ -309,6 +327,8 @@ menu(){
       9) do_pause; pause;;
       10) do_update; pause;;
       11) do_uninstall; pause;;
+      12) $OPT/linekeeper.sh geo; echo; $OPT/linekeeper.sh report; pause;;
+      13) $OPT/linekeeper.sh signals; pause;;
       0) exit 0;;
     esac
   done
@@ -319,5 +339,6 @@ case "$1" in
   status) do_status;;
   update) do_update;;
   uninstall) do_uninstall;;
+  geo|report|signals|stats|egress) installed && $OPT/linekeeper.sh "$@";;
   *) menu;;
 esac

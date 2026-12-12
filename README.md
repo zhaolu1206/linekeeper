@@ -10,7 +10,15 @@
 
 ## 安裝
 
-用 root 執行：
+建議先審查再安裝：
+
+```bash
+git clone https://github.com/zhaolu1206/linekeeper.git && cd linekeeper
+git checkout <你審查過的 commit>
+sudo bash lk.sh
+```
+
+也可以一鍵安裝（直接執行 main 分支，無法事先審查）：
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/lk.sh)
@@ -65,6 +73,24 @@ bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/l
 
 判定結果：`正常`（YouTube 地區等於目標國家）、`送中`（任一項顯示 CN/HK，或 Google 跳到港區）、`地區偏移`（其他國家）、`未知`（讀不到，不通知）。
 
+## v0.6：直連 IP 與用戶路徑分開看
+
+很多機器的節點已經讓 Google 走 WARP（伺服器上的 warp-svc 代理或 wireproxy），這時有兩個判定要分開看：
+
+| 判定 | 誰受影響 | linekeeper 怎麼測 |
+|---|---|---|
+| 直連 IP | 不走 warp 的流量；也是養線和更正的對象 | 先用 Cloudflare trace 確認出站 `warp=off`，才檢測、才養線；出站被全局 WARP 接管時暫停並推送一次 |
+| 用戶路徑（WARP） | 走 warp 分流的機場用戶 | 在 `lk → 3 → 8` 填本機 WARP 代理（如 `socks5h://127.0.0.1:40000`），每次檢測同時經代理測一遍，另存狀態、另發通知 |
+
+新增指令（選單 12、13，或 `lk geo` 等）：
+
+- `lk geo`：ipinfo、MaxMind GeoLite、DB-IP、ip-api、ipwho.is、iplocation.net 對比，標出哪個庫說 CN/HK
+- `lk report`：用最近一次送中檢測當證據，生成 Google「Report IP problems」表單可直接貼上的英文內容（只生成，不提交）
+- `lk signals`：檢查養線信號與機房一致（直連、gl、語言、作息時區）
+- `lk stats`：近 30 天送中天數、本次持續天數；出口 IP 變了會推送並重新計算
+- 養線作息：機房當地 01:00–06:59 不養線（`lk → 3 → 9` 可關）
+- Telegram：🌐 定位對比、📝 申訴內容 按鈕，或 `/geo`、`/report`
+
 ## 內建地區
 
 美國 洛杉磯 / 聖何塞 / 西雅圖、日本 東京、韓國 首爾、新加坡、台灣 台北。也可選「自訂」後自己編輯關鍵詞與網站。歡迎在 `regions/` 下新增地區並登記到 `regions/index.txt`。
@@ -76,7 +102,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/zhaolu1206/linekeeper/main/l
 ## 注意
 
 - 養線流量直接走伺服器出口，請確認機器上沒有全局代理或 WARP 全局隧道接管出站，否則養的不是這個 IP。
-- 養線只是讓 IP 慢慢趨向當地的正常使用特徵，不保證一定能糾正定位，通常需要數天到數週。
+- 養線只是讓 IP 慢慢趨向當地的正常使用特徵，不保證一定能糾正定位，通常需要數天到數週。養線不帶設備 GPS、不登入帳號，訊號很弱；只要還有大陸用戶開著定位直連這個 IP，養線蓋不過去。先讓用戶的 Google 流量走 warp，再配合 `lk report` 向 Google 申請更正。
 - 自建出站應急方案（例如 WARP 分流）可以和本工具同時使用。
 
 ## 免責聲明
